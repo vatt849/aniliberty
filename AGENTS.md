@@ -123,9 +123,11 @@ msbuild aniliberty/aniliberty.csproj -t:Publish -p:Configuration=Release -p:Plat
 
 ## Настройки и состояние
 
-- Пользовательские настройки — только `ApplicationData.LocalSettings` через `Helpers/AppSettings.cs`.
-- Новый ключ добавляй методом-обёрткой в `AppSettings`, а не строковым ключом по коду.
-- При чтении настроек учитывай отсутствие ключа (значение может быть `null`), проверяй сессию через `IsSessionActive()`.
+- Пользовательские настройки — только через `Helpers/AppSettings.cs`. Он хранит их в JSON-файле `%LOCALAPPDATA%\<ApplicationDataPublisher>\<ApplicationDataProduct>\settings.json`, а не в `ApplicationData.LocalSettings`: тот работает лишь у упакованного приложения и пишет нечитаемый бинарный файл.
+- Издатель и продукт в пути задаются свойствами `ApplicationDataPublisher` / `ApplicationDataProduct` в `aniliberty.csproj` и попадают в сборку через `AssemblyMetadataAttribute`. Не дублируй их строками в коде: меняй свойство в проекте.
+- Новые настройки добавляй свойством в `AppSettingsData` и парой методов-обёрток в `AppSettings`, а не строковым ключом по коду. Старые ключи из `LocalSettings` переносятся автоматически при первом чтении файла.
+- При чтении настроек учитывай отсутствие значения (свойство может быть `null`), проверяй сессию через `IsSessionActive()`.
+- Сериализация — только через source-generated контекст `AppSettingsJsonContext`. Reflection-сериализация даёт `IL2026` под `PublishTrimmed` (в Release включён по умолчанию).
 
 ## Локализация
 
