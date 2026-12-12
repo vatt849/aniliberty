@@ -1,5 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using Windows.Storage;
 
@@ -8,10 +10,14 @@ namespace aniliberty.Helpers;
 /// <summary>
 /// Хранилище пользовательских настроек в JSON-файле.
 ///
-/// Путь — <c>%LOCALAPPDATA%\Kettu\aniliberty\settings.json</c>, он одинаков
-/// для упакованного и распакованного режимов. Это позволяет настройкам
-/// переживать смену режима запуска и копироваться в резервную копию обычным
-/// копированием файла.
+/// Путь — <c>%LOCALAPPDATA%\%ApplicationDataPublisher%\%ApplicationDataProduct%\settings.json</c>,
+/// он одинаков для упакованного и распакованного режимов. Это позволяет
+/// настройкам переживать смену режима запуска и копироваться в резервную
+/// копию обычным копированием файла.
+///
+/// Издатель и продукт берутся из свойств проекта (<c>ApplicationDataPublisher</c>
+/// и <c>ApplicationDataProduct</c> в <c>aniliberty.csproj</c>) через
+/// <see cref="AssemblyMetadataAttribute"/>, поэтому путь не задваивается в коде.
 ///
 /// Прежнее хранилище (<see cref="ApplicationData.LocalSettings"/>) использовало
 /// бинарный <c>settings.dat</c> внутри пакета и бросало исключение в
@@ -22,16 +28,15 @@ internal static class AppSettings
 {
     private static readonly object Sync = new();
 
+    private static readonly Lazy<AppDataPath> ResolvedPath = new(ResolveIdentity);
+
     private static AppSettingsData? _data;
 
-    /// <summary>Папка настроек: <c>%LOCALAPPDATA%\Kettu\aniliberty</c>.</summary>
-    internal static string SettingsDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Kettu",
-        "aniliberty");
+    /// <summary>Папка настроек.</summary>
+    internal static string SettingsDirectory => ResolvedPath.Value.Directory;
 
     /// <summary>Полный путь к файлу настроек.</summary>
-    internal static string SettingsPath => Path.Combine(SettingsDirectory, "settings.json");
+    internal static string SettingsPath => ResolvedPath.Value.FilePath;
 
     public static string? GetSession()
     {
@@ -136,6 +141,65 @@ internal static class AppSettings
         return data;
     }
 
+    /// <summary>
+    /// Собирает путь по идентичности, зашитой в сборку из csproj.
+    /// Если метаданных нет (например, сборка сделана не через проект),
+    /// издатель помечается как неизвестный, а продуктом становится имя
+    /// сборки — приложение продолжает работать, но путь явно сигналит
+    /// о сломанной конфигурации проекта.
+    /// </summary>
+    private static AppDataPath ResolveIdentity()
+    {
+        string publisher = ReadMetadata("ApplicationDataPublisher");
+        string product = ReadMetadata("ApplicationDataProduct");
+
+        if (publisher.Length == 0 || product.Length == 0)
+        {
+            Debugger.WriteLine("ApplicationData* не заданы в csproj, путь настроек по умолчанию", DebuggerCategory.Settings);
+
+            if (publisher.Length == 0)
+            {
+                publisher = "Unknown";
+            }
+
+            if (product.Length == 0)
+            {
+                product = Assembly.GetExecutingAssembly().GetName().Name ?? "app";
+            }
+        }
+
+        // Сегменты пути не должны выводить за пределы %LOCALAPPDATA%.
+        publisher = SanitizeSegment(publisher);
+        product = SanitizeSegment(product);
+
+        string directory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            publisher,
+            product);
+
+        return new AppDataPath(directory, Path.Combine(directory, "settings.json"));
+    }
+
+    private static string ReadMetadata(string key)
+    {
+        return Assembly.GetExecutingAssembly()
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == key)
+            ?.Value
+            ?.Trim()
+            ?? string.Empty;
+    }
+
+    private static string SanitizeSegment(string value)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+
+        var chars = value.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
+        string cleaned = new string(chars).Trim().TrimEnd('.');
+
+        return cleaned.Length == 0 ? "_" : cleaned;
+    }
+
     private static void Save()
     {
         lock (Sync)
@@ -176,4 +240,7 @@ internal static class AppSettings
             }
         }
     }
+
+    /// <summary>Вычисленный путь к настройкам: папка и файл.</summary>
+    private sealed record AppDataPath(string Directory, string FilePath);
 }
