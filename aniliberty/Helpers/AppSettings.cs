@@ -1,48 +1,179 @@
-﻿using Windows.Storage;
+using System;
+using System.IO;
+using System.Text.Json;
+using Windows.Storage;
 
 namespace aniliberty.Helpers;
 
-internal class AppSettings
+/// <summary>
+/// Хранилище пользовательских настроек в JSON-файле.
+///
+/// Путь — <c>%LOCALAPPDATA%\Kettu\aniliberty\settings.json</c>, он одинаков
+/// для упакованного и распакованного режимов. Это позволяет настройкам
+/// переживать смену режима запуска и копироваться в резервную копию обычным
+/// копированием файла.
+///
+/// Прежнее хранилище (<see cref="ApplicationData.LocalSettings"/>) использовало
+/// бинарный <c>settings.dat</c> внутри пакета и бросало исключение в
+/// распакованном режиме. Значения оттуда переносятся один раз, при первом
+/// чтении нового файла.
+/// </summary>
+internal static class AppSettings
 {
-    public static ApplicationDataContainer GetSettings()
-    {
-        ApplicationDataContainer localSettings = ApplicationData.Current.LocalSettings;
+    private static readonly object Sync = new();
 
-        return localSettings;
+    private static AppSettingsData? _data;
+
+    /// <summary>Папка настроек: <c>%LOCALAPPDATA%\Kettu\aniliberty</c>.</summary>
+    internal static string SettingsDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Kettu",
+        "aniliberty");
+
+    /// <summary>Полный путь к файлу настроек.</summary>
+    internal static string SettingsPath => Path.Combine(SettingsDirectory, "settings.json");
+
+    public static string? GetSession()
+    {
+        return Data.SessionToken;
     }
 
-    public static string GetSession()
+    public static void SetSession(string? sessionToken)
     {
-        var settings = GetSettings();
-
-        return (string)settings.Values["sessionToken"];
-    }
-
-    public static void SetSession(string sessionToken)
-    {
-        var settings = GetSettings();
-
-        settings.Values["sessionToken"] = sessionToken;
+        Data.SessionToken = sessionToken;
+        Save();
     }
 
     public static bool IsSessionActive()
     {
-        var sessionToken = GetSession();
-
-        return !string.IsNullOrEmpty(sessionToken);
+        return !string.IsNullOrEmpty(GetSession());
     }
 
     public static string GetVideoQuality()
     {
-        var settings = GetSettings();
-
-        return (string)settings.Values["videoQuality"] ?? "1080";
+        return string.IsNullOrEmpty(Data.VideoQuality) ? "1080" : Data.VideoQuality;
     }
 
     public static void SetVideoQuality(string quality)
     {
-        var settings = GetSettings();
+        Data.VideoQuality = quality;
+        Save();
+    }
 
-        settings.Values["videoQuality"] = quality;
+    /// <summary>
+    /// Текущее содержимое настроек. При первом обращении читает файл с диска,
+    /// а если файла нет — пробует перенести значения из старого хранилища.
+    /// </summary>
+    private static AppSettingsData Data
+    {
+        get
+        {
+            lock (Sync)
+            {
+                return _data ??= Load();
+            }
+        }
+    }
+
+    private static AppSettingsData Load()
+    {
+        try
+        {
+            if (File.Exists(SettingsPath))
+            {
+                string json = File.ReadAllText(SettingsPath);
+
+                if (JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettingsData) is { } loaded)
+                {
+                    return loaded;
+                }
+
+                Debugger.WriteLine($"файл настроек пуст: {SettingsPath}", DebuggerCategory.Settings);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Debugger.WriteLine($"не удалось прочитать настройки: {ex.GetType().Name}", DebuggerCategory.Settings);
+        }
+
+        return MigrateFromLocalSettings();
+    }
+
+    /// <summary>
+    /// Переносит значения из <see cref="ApplicationData.LocalSettings"/>.
+    /// В распакованном режиме обращение бросает исключение — это ожидаемо,
+    /// тогда просто возвращаются настройки по умолчанию.
+    /// </summary>
+    private static AppSettingsData MigrateFromLocalSettings()
+    {
+        var data = new AppSettingsData();
+
+        try
+        {
+            ApplicationDataContainer settings = ApplicationData.Current.LocalSettings;
+
+            if (settings.Values["sessionToken"] is string sessionToken && !string.IsNullOrEmpty(sessionToken))
+            {
+                data.SessionToken = sessionToken;
+            }
+
+            if (settings.Values["videoQuality"] is string videoQuality && !string.IsNullOrEmpty(videoQuality))
+            {
+                data.VideoQuality = videoQuality;
+            }
+
+            if (data.SessionToken is not null || data.VideoQuality is not null)
+            {
+                Debugger.WriteLine("настройки перенесены из LocalSettings", DebuggerCategory.Settings);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Распакованный режим: LocalSettings недоступен, это нормально.
+            Debugger.WriteLine($"LocalSettings недоступны: {ex.GetType().Name}", DebuggerCategory.Settings);
+        }
+
+        return data;
+    }
+
+    private static void Save()
+    {
+        lock (Sync)
+        {
+            if (_data is null)
+            {
+                return;
+            }
+
+            string tempPath = SettingsPath + ".tmp";
+
+            try
+            {
+                Directory.CreateDirectory(SettingsDirectory);
+
+                string json = JsonSerializer.Serialize(_data, AppSettingsJsonContext.Default.AppSettingsData);
+                File.WriteAllText(tempPath, json);
+
+                // Перемещение поверх существующего файла атомарно на NTFS:
+                // сбой на этом шаге не оставит наполовину записанный файл.
+                File.Move(tempPath, SettingsPath, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Debugger.WriteLine($"не удалось сохранить настройки: {ex.GetType().Name}", DebuggerCategory.Settings);
+
+                try
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        File.Delete(tempPath);
+                    }
+                }
+                catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
+                {
+                    Debugger.WriteLine($"не удалось удалить временный файл: {cleanupEx.GetType().Name}", DebuggerCategory.Settings);
+                }
+            }
+        }
     }
 }
