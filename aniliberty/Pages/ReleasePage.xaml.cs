@@ -1,4 +1,4 @@
-using aniliberty.Api;
+п»їusing aniliberty.Api;
 using aniliberty.Api.Data.Releases;
 using aniliberty.Api.Data.Releases.Episodes;
 using aniliberty.Api.Exceptions;
@@ -53,9 +53,9 @@ public sealed partial class ReleasePage : Page
                 TitleImage.Source = new BitmapImage(new Uri(release.PosterUrl));
 
                 FavBtnText.Text = release.InFavorites;
-                TitleYear.Text = $"{release.Year} г.";
+                TitleYear.Text = $"{release.Year} Рі.";
                 TitleType.Text = release.Type.Description;
-                TitleStatus.Text = release.IsInProduction || release.IsOngoing ? "В работе / Онгоинг" : "Завершён";
+                TitleStatus.Text = release.IsInProduction || release.IsOngoing ? "Р’ СЂР°Р±РѕС‚Рµ / РћРЅРіРѕРёРЅРі" : "Р—Р°РІРµСЂС€С‘РЅ";
 
                 release.Episodes.Sort((a, b) => a.SortOrder.CompareTo(b.SortOrder));
 
@@ -116,16 +116,16 @@ public sealed partial class ReleasePage : Page
 
         if (ViewedEps > 0)
         {
-            EpisodesProgressText.Text = $"Просмотрено {ViewedEps} {(ViewedEps == 1 ? "эпизод" : (ViewedEps < 5 ? "эпизода" : "эпизодов"))} из {release.Episodes.Count}";
+            EpisodesProgressText.Text = $"РџСЂРѕСЃРјРѕС‚СЂРµРЅРѕ {ViewedEps} {(ViewedEps == 1 ? "СЌРїРёР·РѕРґ" : (ViewedEps < 5 ? "СЌРїРёР·РѕРґР°" : "СЌРїРёР·РѕРґРѕРІ"))} РёР· {release.Episodes.Count}";
 
-            PlayBtn.Content = "Продолжить просмотр";
+            PlayBtn.Content = "РџСЂРѕРґРѕР»Р¶РёС‚СЊ РїСЂРѕСЃРјРѕС‚СЂ";
         }
         else
         {
-            EpisodesProgressText.Text = "Не просмотрено ни одного эпизода";
+            EpisodesProgressText.Text = "РќРµ РїСЂРѕСЃРјРѕС‚СЂРµРЅРѕ РЅРё РѕРґРЅРѕРіРѕ СЌРїРёР·РѕРґР°";
 
             if (Episodes.Count == 0) { PlayBtn.Visibility = Visibility.Collapsed; }
-            PlayBtn.Content = "Начать просмотр";
+            PlayBtn.Content = "РќР°С‡Р°С‚СЊ РїСЂРѕСЃРјРѕС‚СЂ";
         }
 
         EpisodesProgress.Value = ViewedPercent;
@@ -200,13 +200,13 @@ public sealed partial class ReleasePage : Page
 
     private void MainContentFrame_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // Ширина страницы минус отступы (36 слева + 36 справа = 72)
+        // РЁРёСЂРёРЅР° СЃС‚СЂР°РЅРёС†С‹ РјРёРЅСѓСЃ РѕС‚СЃС‚СѓРїС‹ (36 СЃР»РµРІР° + 36 СЃРїСЂР°РІР° = 72)
         double availableWidth = e.NewSize.Width - 72;
         if (availableWidth > 0)
         {
-            // Ограничиваем максимальную ширину ContentGrid, чтобы он не расширялся за пределы окна
+            // РћРіСЂР°РЅРёС‡РёРІР°РµРј РјР°РєСЃРёРјР°Р»СЊРЅСѓСЋ С€РёСЂРёРЅСѓ ContentGrid, С‡С‚РѕР±С‹ РѕРЅ РЅРµ СЂР°СЃС€РёСЂСЏР»СЃСЏ Р·Р° РїСЂРµРґРµР»С‹ РѕРєРЅР°
             ContentGrid.MaxWidth = availableWidth;
-            // Дополнительно можно ограничить TitleGrid (хотя ContentGrid уже ограничит его)
+            // Р”РѕРїРѕР»РЅРёС‚РµР»СЊРЅРѕ РјРѕР¶РЅРѕ РѕРіСЂР°РЅРёС‡РёС‚СЊ TitleGrid (С…РѕС‚СЏ ContentGrid СѓР¶Рµ РѕРіСЂР°РЅРёС‡РёС‚ РµРіРѕ)
             // TitleGrid.MaxWidth = availableWidth;
         }
     }
@@ -217,7 +217,7 @@ public sealed partial class ReleasePage : Page
         string textBlockName = button?.Tag as string;
         if (string.IsNullOrEmpty(textBlockName)) return;
 
-        // Находим TextBlock по имени в текущем контексте
+        // РќР°С…РѕРґРёРј TextBlock РїРѕ РёРјРµРЅРё РІ С‚РµРєСѓС‰РµРј РєРѕРЅС‚РµРєСЃС‚Рµ
         var textBlock = this.FindName(textBlockName) as TextBlock;
         string textToCopy = textBlock?.Text;
 
