@@ -1,4 +1,5 @@
 ﻿using aniliberty.Api.Data.Releases;
+using aniliberty.Helpers;
 using aniliberty.Pages.Helpers;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,6 +11,12 @@ namespace aniliberty.Pages.Models;
 
 public partial class CatalogViewModel : ObservableObject
 {
+    [ObservableProperty]
+    private bool _isLoading; // для начальной загрузки (первая страница)
+
+    [ObservableProperty]
+    private bool _isLoadingMore; // для подгрузки следующих страниц
+
     private readonly CatalogSource _source;
     public IncrementalLoadingCollection<CatalogSource, ReleaseCatalog> Items { get; }
 
@@ -19,14 +26,20 @@ public partial class CatalogViewModel : ObservableObject
     // Команда для переключения layout (будет вызываться из View)
     public IRelayCommand<string> SwitchLayoutCommand { get; }
 
+    public IRelayCommand<int> FavCommand { get; }
+
+    public bool UserLoggedIn => AppSettings.IsSessionActive();
+
     public CatalogViewModel()
     {
         _source = new();
-        Items = new(_source, 15);
+        Items = new(_source, 20);
 
         SwitchLayoutCommand = new RelayCommand<string>(OnSwitchLayout);
         ItemSelectedCommand = new RelayCommand<ReleaseCatalog>(OnItemSelected);
         LoadMoreCommand = new AsyncRelayCommand(LoadMoreAsync);
+
+        FavCommand = new RelayCommand<int>(OnFav);
 
         _ = Items.RefreshAsync();
     }
@@ -48,8 +61,16 @@ public partial class CatalogViewModel : ObservableObject
 
     public async Task RefreshAsync()
     {
-        _source.Reset();           // сбрасываем состояние
-        await Items.RefreshAsync(); // перезагружаем коллекцию
+        IsLoading = true;
+        try
+        {
+            _source.Reset();
+            await Items.RefreshAsync();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
     // Метод для подгрузки следующей страницы (вызывается автоматически при прокрутке)
@@ -57,9 +78,23 @@ public partial class CatalogViewModel : ObservableObject
     {
         // Проверяем, есть ли ещё данные (HasMoreItems доступен только для чтения)
         // и не идёт ли уже загрузка
-        if (Items.HasMoreItems && !Items.IsLoading)
+        if (Items.HasMoreItems && !Items.IsLoading && !IsLoadingMore)
         {
-            await Items.LoadMoreItemsAsync(0); // параметр не используется
+            IsLoadingMore = true;
+            try
+            {
+                await Items.LoadMoreItemsAsync(0);
+            }
+            finally
+            {
+                IsLoadingMore = false;
+            }
         }
+    }
+
+    private void OnFav(int id)
+    {
+        // Логика добавления/удаления из избранного
+        Debugger.WriteLine($"fav clicked for ID {id}");
     }
 }

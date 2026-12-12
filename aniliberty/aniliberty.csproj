@@ -36,21 +36,26 @@
 	</ItemGroup>
 	<ItemGroup>
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-		<PackageReference Include="CommunityToolkit.WinUI.Collections" Version="8.2.251219" />
-		<PackageReference Include="CommunityToolkit.WinUI.Controls.MetadataControl" Version="8.2.251219" />
-		<PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.2.251219" />
-		<PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+		<PackageReference Include="CommunityToolkit.WinUI.Collections" Version="8.3.261208" />
+		<PackageReference Include="CommunityToolkit.WinUI.Controls.MetadataControl" Version="8.3.261208" />
+		<PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" Version="8.3.261208" />
+		<PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.3.261208" />
+		<PackageReference Include="CommunityToolkit.WinUI.Converters" Version="8.3.261208" />
+		<PackageReference Include="CommunityToolkit.WinUI.Extensions" Version="8.3.261208" />
 		<PackageReference Include="Flurl" Version="4.0.0" />
-		<PackageReference Include="Flyleaf.FFmpeg.Bindings" Version="9.0.0" />
-		<PackageReference Include="FlyleafLib" Version="3.11.1" />
-		<PackageReference Include="FlyleafLib.Controls.WinUI" Version="1.4.1" />
-		<PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" />
-		<PackageReference Include="Microsoft.WindowsAppSDK" Version="2.4.0" />
+		<PackageReference Include="Flyleaf.FFmpeg.Bindings" Version="9.0.2" />
+		<PackageReference Include="FlyleafLib" Version="3.12.8" />
+		<PackageReference Include="FlyleafLib.Controls.WinUI" Version="1.6.0" />
+		<PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+		<PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Flyleaf\Plugins\SharedLibs\" />
 	</ItemGroup>
 	<ItemGroup>
+	  <Page Update="Helpers\Xaml\TransparentButton.xaml">
+	    <SubType>Designer</SubType>
+	  </Page>
 	  <Page Update="Helpers\Xaml\ToggleRadioButton.xaml">
 	    <Generator>MSBuild:Compile</Generator>
 	  </Page>
@@ -81,8 +86,13 @@
 		<DefaultLanguage>ru-ru</DefaultLanguage>
 	</PropertyGroup>
 
+	<!--
+		Содержимое framework-пакета Microsoft.WindowsAppRuntime кладётся прямо в пакет
+		приложения: упакованный запуск не зависит от установленного рантайма.
+		Заодно это отключает автогенерацию инициализатора Deployment Manager,
+		который при ошибке завершает процесс кодом 0x80070005.
+	-->
 	<PropertyGroup>
-		<SelfContained>true</SelfContained>
 		<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
 	</PropertyGroup>
 </Project>

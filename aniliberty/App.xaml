@@ -10,6 +10,7 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="/Helpers/Xaml/DarkRedButton.xaml" />
                 <ResourceDictionary Source="/Helpers/Xaml/ToggleRadioButton.xaml" />
+                <ResourceDictionary Source="/Helpers/Xaml/TransparentButton.xaml" />
                 <!-- Other merged dictionaries here -->
             </ResourceDictionary.MergedDictionaries>
             <!-- Other app resources here -->

@@ -52,13 +52,13 @@ namespace aniliberty
                 {
                     FFmpegPath = Path.Combine(AppContext.BaseDirectory, "Flyleaf", "FFmpeg"),
                     PluginsPath = Path.Combine(AppContext.BaseDirectory, "Flyleaf", "Plugins"),
-                    FFmpegLoadProfile = Flyleaf.FFmpeg.LoadProfile.All,
+                    //FFmpegLoadProfile = Flyleaf.FFmpeg.LoadProfile.All,
 #if RELEASE
                     FFmpegLogLevel      = Flyleaf.FFmpeg.LogLevel.Quiet,
                     LogLevel            = LogLevel.Quiet,
 
 #else
-                    FFmpegLogLevel = Flyleaf.FFmpeg.LogLevel.Debug,
+                    //FFmpegLogLevel = Flyleaf.FFmpeg.LogLevel.Warn,
                     LogLevel = LogLevel.Debug,
                     LogOutput = ":debug",
                     //LogOutput = ":console",
