@@ -1,4 +1,4 @@
-using aniliberty.Api;
+п»їusing aniliberty.Api;
 using aniliberty.Api.Data.Releases;
 using aniliberty.Helpers;
 using aniliberty.Helpers.Xaml;
@@ -167,14 +167,14 @@ public sealed partial class MainWindow : Window
         {
             // SettingsItem is not part of MainNav.MenuItems, and doesn't have a Tag.
             RootNavigationView.SelectedItem = (NavigationViewItem)RootNavigationView.SettingsItem;
-            RootNavigationView.Header = "Параметры";
+            RootNavigationView.Header = "РџР°СЂР°РјРµС‚СЂС‹";
         }
         else if (RootFrame.SourcePageType == typeof(SignInPage))
         {
             RootNavigationView.SelectedItem = RootNavigationView.FooterMenuItems
                         .OfType<NavigationViewItem>()
                         .FirstOrDefault(i => i.Tag.Equals("anilibria.Pages.AccountPage"), null);
-            RootNavigationView.Header = "Вход в аккаунт";
+            RootNavigationView.Header = "Р’С…РѕРґ РІ Р°РєРєР°СѓРЅС‚";
         }
         else if (RootFrame.SourcePageType == typeof(PlayerPage))
         {
