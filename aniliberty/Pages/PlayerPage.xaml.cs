@@ -333,14 +333,14 @@ public sealed partial class PlayerPage : Page
 
         btnFullScreen.Content = iconNormal;
         App.MainWindow.AppWindow.IsShownInSwitchers = false;
-        flyleafHost.KFC.Focus(FocusState.Keyboard);
+        flyleafHost.SCP.Focus(FocusState.Keyboard);
     }
 
     private void FSC_FullScreenExit(object sender, EventArgs e)
     {
         btnFullScreen.Content = iconFullScreen;
         App.MainWindow.AppWindow.IsShownInSwitchers = true;
-        Task.Run(() => { Thread.Sleep(10); Utils.UIInvoke(() => flyleafHost.KFC.Focus(FocusState.Keyboard)); });
+        Task.Run(() => { Thread.Sleep(10); Utils.UIInvoke(() => flyleafHost.SCP.Focus(FocusState.Keyboard)); });
     }
 
     private void SeekTo(double newTimeline)
