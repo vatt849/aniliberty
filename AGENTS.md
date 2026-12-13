@@ -123,9 +123,17 @@ msbuild aniliberty/aniliberty.csproj -t:Publish -p:Configuration=Release -p:Plat
 
 ## Настройки и состояние
 
-- Пользовательские настройки — только через `Helpers/AppSettings.cs`. Он хранит их в JSON-файле `%LOCALAPPDATA%\<ApplicationDataPublisher>\<ApplicationDataProduct>\settings.json`, а не в `ApplicationData.LocalSettings`: тот работает лишь у упакованного приложения и пишет нечитаемый бинарный файл.
+- Пользовательские настройки — только через `Helpers/AppSettings.cs`. Он хранит их в JSON-файле `settings.json`, а не в `ApplicationData.LocalSettings`: тот работает лишь у упакованного приложения и пишет нечитаемый бинарный файл.
+- Каталог настроек выбирается **пробной записью**, а не по режиму запуска. Кандидаты по порядку:
+  1. `%LOCALAPPDATA%\Packages\<package family name>\LocalState\<ApplicationDataProduct>` — упакованный режим;
+  2. `%LOCALAPPDATA%\<ApplicationDataPublisher>\<ApplicationDataProduct>` — распакованный режим;
+  3. каталог приложения рядом с `.exe` — если оба пути недоступны.
+  Берётся первый, куда запись реально проходит; выбор пишется в лог категории `Settings`.
+- Перебор, а не одно условие, нужен из-за особенности окружения: у упакованного процесса может отсутствовать package SID в токене, и тогда ОС блокирует запись и в `LocalState`, и в обычный AppData. Не «упрощай» это до проверки `Package.Current` или `ApplicationData.Current.LocalFolder`: обе не дают ответа о правах на запись, а вторая к тому же падает при сломанной WinRT-активации.
 - Издатель и продукт в пути задаются свойствами `ApplicationDataPublisher` / `ApplicationDataProduct` в `aniliberty.csproj` и попадают в сборку через `AssemblyMetadataAttribute`. Не дублируй их строками в коде: меняй свойство в проекте.
 - Новые настройки добавляй свойством в `AppSettingsData` и парой методов-обёрток в `AppSettings`, а не строковым ключом по коду. Старые ключи из `LocalSettings` переносятся автоматически при первом чтении файла.
+- Запись не должна полагаться на атомарное переименование: в упакованном режиме `File.Move` может падать с отказом доступа, поэтому `WriteToDisk` при сбое пишет целевой файл напрямую. Учитывай это, меняя логику сохранения.
+- Файл настроек создаётся при первом чтении (`AppSettings.Initialize()` вызывается из `App.OnLaunched`), а не только при первом изменении настройки.
 - При чтении настроек учитывай отсутствие значения (свойство может быть `null`), проверяй сессию через `IsSessionActive()`.
 - Сериализация — только через source-generated контекст `AppSettingsJsonContext`. Reflection-сериализация даёт `IL2026` под `PublishTrimmed` (в Release включён по умолчанию).
 
