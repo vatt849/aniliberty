@@ -1,7 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using Windows.Storage;
 
@@ -11,10 +15,16 @@ namespace aniliberty.Helpers;
 /// Хранилище пользовательских настроек в JSON-файле. JSON — единственное
 /// основное хранилище: он и читается, и пишется всегда.
 ///
-/// Путь — <c>%LOCALAPPDATA%\%ApplicationDataPublisher%\%ApplicationDataProduct%\settings.json</c>,
-/// он одинаков для упакованного и распакованного режимов. Это позволяет
-/// настройкам переживать смену режима запуска и копироваться в резервную
-/// копию обычным копированием файла.
+/// Каталог выбирается по факту возможности записи, а не по режиму запуска:
+/// <list type="number">
+/// <item><c>%LOCALAPPDATA%\Packages\&lt;family name&gt;\LocalState\%ApplicationDataProduct%</c> — упакованный режим;</item>
+/// <item><c>%LOCALAPPDATA%\%ApplicationDataPublisher%\%ApplicationDataProduct%</c> — распакованный режим;</item>
+/// <item>каталог приложения с exe — если оба пути недоступны.</item>
+/// </list>
+///
+/// Перебор вынужденный: на машинах, где упакованный процесс лишён package SID,
+/// запись запрещена не только в обычный AppData, но и в <c>LocalState</c>,
+/// поэтому решение принимается пробной записью, а не по признаку упаковки.
 ///
 /// Папка и файл создаются при первом чтении, даже если пользователь ещё
 /// ничего не менял: иначе настройки существовали бы только в памяти, и было
@@ -42,6 +52,16 @@ internal static class AppSettings
 
     /// <summary>Полный путь к файлу настроек.</summary>
     internal static string SettingsPath => ResolvedPath.Value.FilePath;
+
+    /// <summary>
+    /// Готовит хранилище к работе: читает настройки (при первом обращении это
+    /// создаёт папку и файл). Вызывается на старте приложения, чтобы файл
+    /// появлялся сразу, а не после первого обращения к настройкам в UI.
+    /// </summary>
+    internal static void Initialize()
+    {
+        _ = Data;
+    }
 
     public static string? GetSession()
     {
@@ -185,13 +205,133 @@ internal static class AppSettings
         publisher = SanitizeSegment(publisher);
         product = SanitizeSegment(product);
 
-        string directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            publisher,
-            product);
+        string directory = ResolveSettingsDirectory(publisher, product);
 
         return new AppDataPath(directory, Path.Combine(directory, "settings.json"));
     }
+
+    /// <summary>
+    /// Выбирает каталог настроек. Порядок кандидатов — от пользовательского
+    /// профиля к каталогу приложения; берётся первый, куда запись реально
+    /// проходит.
+    ///
+    /// <c>ApplicationData.Current.LocalFolder</c> намеренно не используется:
+    /// путь к <c>LocalState</c> собирается по package family name из
+    /// kernel32, без WinRT, — так решение не зависит от состояния
+    /// WinRT-активации.
+    /// </summary>
+    private static string ResolveSettingsDirectory(string publisher, string product)
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        // Кандидаты в порядке предпочтения. Каталогом настроек становится первый,
+        // в который реально удаётся записать: в упакованном режиме обычный
+        // AppData закрыт, а LocalState пакета — доступен; в распакованном
+        // наоборот. Порядок проверяется пробной записью, а не по признаку
+        // упаковки, потому что одной лишь идентичности пакета для вывода
+        // «запись разрешена» недостаточно.
+        var candidates = new List<string>(3);
+
+        if (TryGetPackageFamilyName(out string? familyName))
+        {
+            candidates.Add(Path.Combine(localAppData, "Packages", familyName, "LocalState", product));
+        }
+
+        candidates.Add(Path.Combine(localAppData, publisher, product));
+
+        foreach (string candidate in candidates)
+        {
+            if (CanWriteTo(candidate))
+            {
+                Debugger.WriteLine($"каталог настроек: {candidate}", DebuggerCategory.Settings);
+                return candidate;
+            }
+        }
+
+        // Запись запрещена везде — работаем из каталога приложения, чтобы
+        // настройки хотя бы сохранялись между запусками на этой машине, и
+        // явно сообщаем об этом в лог.
+        Debugger.WriteLine("каталоги AppData недоступны, настройки в каталоге приложения", DebuggerCategory.Settings);
+        return Path.Combine(AppContext.BaseDirectory, product);
+    }
+
+    /// <summary>
+    /// Возвращает package family name, если приложение запущено упакованным.
+    ///
+    /// Проверка опирается на <c>GetCurrentPackageFamilyName</c> из
+    /// kernel32: она не требует WinRT и на распакованном приложении просто
+    /// возвращает <c>APPMODEL_ERROR_NO_PACKAGE</c>.
+    /// </summary>
+    private static bool TryGetPackageFamilyName([NotNullWhen(true)] out string? familyName)
+    {
+        familyName = null;
+
+        try
+        {
+            const int ErrorInsufficientBuffer = 122;
+            const int InitialBufferLength = 256;
+
+            var buffer = new StringBuilder(InitialBufferLength);
+            int length = buffer.Capacity;
+
+            if (GetCurrentPackageFamilyName(ref length, buffer) == 0)
+            {
+                familyName = buffer.ToString();
+                return !string.IsNullOrEmpty(familyName);
+            }
+
+            if (Marshal.GetLastWin32Error() == ErrorInsufficientBuffer)
+            {
+                buffer = new StringBuilder(length);
+                if (GetCurrentPackageFamilyName(ref length, buffer) == 0)
+                {
+                    familyName = buffer.ToString();
+                    return !string.IsNullOrEmpty(familyName);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // Старые версии Windows без этого экспорта — считаем распакованным.
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Проверяет, что в каталог можно писать: создаёт его и пробный файл.
+    /// Удаление пробы тоже проверяется — в упакованном режиме MSIX может
+    /// запретить отдельные операции, и тогда каталог считается непригодным.
+    /// </summary>
+    private static bool CanWriteTo(string directory)
+    {
+        string probe = Path.Combine(directory, ".write-probe");
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(probe, string.Empty);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+
+        try
+        {
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Файл остался — не критично, лишь бы запись работала.
+            Debugger.WriteLine($"пробный файл не удалён: {ex.GetType().Name}", DebuggerCategory.Settings);
+        }
+
+        return true;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern int GetCurrentPackageFamilyName(ref int packageFamilyNameLength, StringBuilder packageFamilyName);
 
     private static string ReadMetadata(string key)
     {
@@ -240,11 +380,22 @@ internal static class AppSettings
             Directory.CreateDirectory(SettingsDirectory);
 
             string json = JsonSerializer.Serialize(data, AppSettingsJsonContext.Default.AppSettingsData);
-            File.WriteAllText(tempPath, json);
 
-            // Перемещение поверх существующего файла атомарно на NTFS:
-            // сбой на этом шаге не оставит наполовину записанный файл.
-            File.Move(tempPath, SettingsPath, overwrite: true);
+            // Обычный путь: пишем во временный файл и атомарно подменяем
+            // целевой. В упакованном приложении MSIX перехватывает
+            // переименование файла и File.Move падает с отказом доступа,
+            // поэтому при сбое пишем сразу в целевой файл.
+            try
+            {
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, SettingsPath, overwrite: true);
+            }
+            catch (Exception moveEx) when (moveEx is IOException or UnauthorizedAccessException)
+            {
+                Debugger.WriteLine($"атомарная замена недоступна: {moveEx.GetType().Name}", DebuggerCategory.Settings);
+
+                File.WriteAllText(SettingsPath, json);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

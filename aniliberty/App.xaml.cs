@@ -7,6 +7,7 @@ using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.Windows.BadgeNotifications;
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -83,6 +84,9 @@ namespace aniliberty
         /// <param name="args">Details about the launch request and process.</param>
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
+            // Создаём файл настроек сразу, не дожидаясь первого обращения к ним.
+            AppSettings.Initialize();
+
             MainWindow = new MainWindow();
             MainWindow.Activate();
 
@@ -91,8 +95,29 @@ namespace aniliberty
 
             MainWindow.Closed += (s, e) =>
             {
-                BadgeNotificationManager.Current.ClearBadge();
+                ClearBadgeOnClose();
             };
+        }
+
+        /// <summary>
+        /// Сбрасывает счётчик на значке при закрытии окна.
+        ///
+        /// BadgeNotificationManager требует компонент Singleton из Windows App
+        /// Runtime, которого нет при WindowsAppSDKSelfContained=true, и тогда
+        /// ClearBadge бросает NotSupportedException. Проверить доступность
+        /// заранее нельзя: у API нет IsSupported. Поэтому вызов
+        /// необязательный — сбой не должен мешать приложению закрываться.
+        /// </summary>
+        private static void ClearBadgeOnClose()
+        {
+            try
+            {
+                BadgeNotificationManager.Current.ClearBadge();
+            }
+            catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or COMException)
+            {
+                Debugger.WriteLine($"сброс значка недоступен: {ex.GetType().Name}", DebuggerCategory.App);
+            }
         }
 
         /// <summary>
