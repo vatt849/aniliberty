@@ -8,12 +8,17 @@ using Windows.Storage;
 namespace aniliberty.Helpers;
 
 /// <summary>
-/// Хранилище пользовательских настроек в JSON-файле.
+/// Хранилище пользовательских настроек в JSON-файле. JSON — единственное
+/// основное хранилище: он и читается, и пишется всегда.
 ///
 /// Путь — <c>%LOCALAPPDATA%\%ApplicationDataPublisher%\%ApplicationDataProduct%\settings.json</c>,
 /// он одинаков для упакованного и распакованного режимов. Это позволяет
 /// настройкам переживать смену режима запуска и копироваться в резервную
 /// копию обычным копированием файла.
+///
+/// Папка и файл создаются при первом чтении, даже если пользователь ещё
+/// ничего не менял: иначе настройки существовали бы только в памяти, и было
+/// бы неясно, куда они запишутся.
 ///
 /// Издатель и продукт берутся из свойств проекта (<c>ApplicationDataPublisher</c>
 /// и <c>ApplicationDataProduct</c> в <c>aniliberty.csproj</c>) через
@@ -21,8 +26,8 @@ namespace aniliberty.Helpers;
 ///
 /// Прежнее хранилище (<see cref="ApplicationData.LocalSettings"/>) использовало
 /// бинарный <c>settings.dat</c> внутри пакета и бросало исключение в
-/// распакованном режиме. Значения оттуда переносятся один раз, при первом
-/// чтении нового файла.
+/// распакованном режиме. Значения оттуда переносятся один раз — когда файла
+/// ещё нет; дальше источником истины остаётся JSON.
 /// </summary>
 internal static class AppSettings
 {
@@ -101,7 +106,15 @@ internal static class AppSettings
             Debugger.WriteLine($"не удалось прочитать настройки: {ex.GetType().Name}", DebuggerCategory.Settings);
         }
 
-        return MigrateFromLocalSettings();
+        AppSettingsData data = MigrateFromLocalSettings();
+
+        // Сюда доходим, только если значения из файла получить не удалось:
+        // файла нет, он пуст или повреждён. JSON — основное хранилище, поэтому
+        // создаём папку и файл сразу, при первом чтении: тогда настройки
+        // не остаются «в никуда» и повреждённый файл будет перезаписан.
+        WriteToDisk(data);
+
+        return data;
     }
 
     /// <summary>
@@ -209,34 +222,44 @@ internal static class AppSettings
                 return;
             }
 
-            string tempPath = SettingsPath + ".tmp";
+            WriteToDisk(_data);
+        }
+    }
+
+    /// <summary>
+    /// Записывает настройки на диск, создавая папку при необходимости.
+    /// Вызывается и при явном изменении настроек, и при первом чтении, чтобы
+    /// файл появлялся сразу и был основным источником значений.
+    /// </summary>
+    private static void WriteToDisk(AppSettingsData data)
+    {
+        string tempPath = SettingsPath + ".tmp";
+
+        try
+        {
+            Directory.CreateDirectory(SettingsDirectory);
+
+            string json = JsonSerializer.Serialize(data, AppSettingsJsonContext.Default.AppSettingsData);
+            File.WriteAllText(tempPath, json);
+
+            // Перемещение поверх существующего файла атомарно на NTFS:
+            // сбой на этом шаге не оставит наполовину записанный файл.
+            File.Move(tempPath, SettingsPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debugger.WriteLine($"не удалось сохранить настройки: {ex.GetType().Name}", DebuggerCategory.Settings);
 
             try
             {
-                Directory.CreateDirectory(SettingsDirectory);
-
-                string json = JsonSerializer.Serialize(_data, AppSettingsJsonContext.Default.AppSettingsData);
-                File.WriteAllText(tempPath, json);
-
-                // Перемещение поверх существующего файла атомарно на NTFS:
-                // сбой на этом шаге не оставит наполовину записанный файл.
-                File.Move(tempPath, SettingsPath, overwrite: true);
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
             {
-                Debugger.WriteLine($"не удалось сохранить настройки: {ex.GetType().Name}", DebuggerCategory.Settings);
-
-                try
-                {
-                    if (File.Exists(tempPath))
-                    {
-                        File.Delete(tempPath);
-                    }
-                }
-                catch (Exception cleanupEx) when (cleanupEx is IOException or UnauthorizedAccessException)
-                {
-                    Debugger.WriteLine($"не удалось удалить временный файл: {cleanupEx.GetType().Name}", DebuggerCategory.Settings);
-                }
+                Debugger.WriteLine($"не удалось удалить временный файл: {cleanupEx.GetType().Name}", DebuggerCategory.Settings);
             }
         }
     }
